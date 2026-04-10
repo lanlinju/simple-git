@@ -2,6 +2,9 @@ package git;
 
 public class Main {
     public static void main(String[] args) {
+        Logger.setLevel(Logger.Level.DEBUG);
+        Logger.setLogFile("logs/git.log");
+
         if (args.length == 0) {
             System.out.println("usage: git <command> [<args>]");
             System.out.println();

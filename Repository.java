@@ -17,6 +17,7 @@ import java.util.*;
  *   index             – staging area (see Index)
  */
 public class Repository {
+    private static final Logger log = Logger.getLogger(Repository.class);
 
     private static final String DEFAULT_BRANCH = "main";
     private static final String AUTHOR         = System.getProperty("user.name", "unknown");
@@ -37,6 +38,7 @@ public class Repository {
     // ══════════════════════════════════════════════════════════════════════
 
     public void init() throws IOException {
+        log.info("initialized repo at {}", gitDir);
         Files.createDirectories(gitDir.resolve("objects"));
         Files.createDirectories(gitDir.resolve("refs/heads"));
         writeFile(gitDir.resolve("HEAD"), "ref: refs/heads/" + DEFAULT_BRANCH + "\n");
@@ -144,16 +146,18 @@ public class Repository {
         Path ref = gitDir.resolve("refs/heads/" + branchName);
         if (!Files.exists(ref)) throw new IllegalArgumentException("Branch '" + branchName + "' not found");
 
+        Map<String, String> currentTree = getCurrentTree();
+
         // Point HEAD at the new branch
         writeFile(gitDir.resolve("HEAD"), "ref: refs/heads/" + branchName + "\n");
 
         // Restore working directory from that branch's commit tree
         String commitHash = readFile(ref).trim();
         if (!commitHash.isEmpty()) {
-            Commit commit    = readCommit(commitHash);
-            Map<String, String> tree = readTree(commit.getTreeHash());
-            restoreWorkingDir(tree);
-            index.reset(tree);
+            Commit commit = readCommit(commitHash);
+            Map<String, String> targetTree = readTree(commit.getTreeHash());
+            restoreWorkingDir(currentTree, targetTree);
+            index.reset(targetTree);
         }
     }
 
@@ -293,15 +297,31 @@ public class Repository {
         return Commit.fromBytes(store.read(hash), hash);
     }
 
-    /** Write blobs from the object store back to disk. */
-    private void restoreWorkingDir(Map<String, String> tree) throws IOException {
-        tree.forEach((path, hash) -> {
+    /** Write blobs from the object store back to disk (only if content changed). */
+    private void restoreWorkingDir(Map<String, String> currentTree, Map<String, String> targetTree) throws IOException {
+        for (Map.Entry<String, String> entry : targetTree.entrySet()) {
+            String path = entry.getKey();
+            String hash = entry.getValue();
+            // 跳过内容相同的文件
+            if (currentTree.containsKey(path) && hash.equals(currentTree.get(path))) {
+                continue;
+            }
+
             Path target = workDir.resolve(path);
             try {
                 Files.createDirectories(target.getParent());
                 Files.write(target, store.read(hash));
-            } catch (IOException e) { throw new UncheckedIOException(e); }
-        });
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+    }
+
+    /** Returns current HEAD tree, or empty map if no commits. */
+    private Map<String, String> getCurrentTree() throws IOException {
+        String headHash = resolveHead();
+        if (headHash == null) return Collections.emptyMap();
+        return readTree(readCommit(headHash).getTreeHash());
     }
 
     private List<String> collectUntracked(Map<String, String> staged) throws IOException {

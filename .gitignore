@@ -4,3 +4,7 @@ git
 git-simple.jar
 test.txt
 gitlet.jar
+/logs
+
+.idea
+simple-git.iml
