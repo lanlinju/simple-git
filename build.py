@@ -12,7 +12,7 @@ from pathlib import Path
 # SRC  = "src/main/java"
 SRC  = "."
 OUT  = "."
-JAR  = "git-simple.jar"
+JAR  = "gitlet.jar"
 MAIN = "git.Main"
 
 
@@ -67,11 +67,11 @@ Done! Run with:
 
 Example:
   mkdir myrepo && cd myrepo
-  java -jar ../{jar} init
+  java -jar ./{jar} init
   echo 'hello' > README.md
-  java -jar ../{jar} add README.md
-  java -jar ../{jar} commit -m 'Initial commit'
-  java -jar ../{jar} log
+  java -jar ./{jar} add README.md
+  java -jar ./{jar} commit -m 'Initial commit'
+  java -jar ./{jar} log
 """)
 
 

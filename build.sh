@@ -2,9 +2,9 @@
 # build.sh – compile and create a runnable jar
 set -e
 
-SRC=src/main/java
+SRC=.
 OUT=out
-JAR=git-simple.jar
+JAR=gitlet.jar
 MAIN=git.Main
 
 echo "Compiling..."
@@ -22,8 +22,8 @@ echo "  java -jar $JAR <command>"
 echo ""
 echo "Example:"
 echo "  mkdir myrepo && cd myrepo"
-echo "  java -jar ../$JAR init"
+echo "  java -jar ./$JAR init"
 echo "  echo 'hello' > README.md"
-echo "  java -jar ../$JAR add README.md"
-echo "  java -jar ../$JAR commit -m 'Initial commit'"
-echo "  java -jar ../$JAR log"
+echo "  java -jar ./$JAR add README.md"
+echo "  java -jar ./$JAR commit -m 'Initial commit'"
+echo "  java -jar ./$JAR log"
