@@ -1,6 +1,12 @@
 package git;
 
+import git.hooks.*;
+
+import java.util.List;
+
 public class Main {
+    private static final Logger log = Logger.getLogger(Main.class);
+
     public static void main(String[] args) {
         setupLogger();
 
@@ -18,8 +24,13 @@ public class Main {
             return;
         }
 
+        HookRegistry hooks = new HookRegistry();
         Repository repo = new Repository(System.getProperty("user.dir"));
         String command = args[0];
+
+        repo.setupHooks(hooks);
+
+        List<HookOutput> results = hooks.execute(HookEvent.PRE_TOOL_USE, HookInput.of(HookEvent.PRE_TOOL_USE).toolName(command).build());
 
         try {
             switch (command) {
@@ -28,20 +39,33 @@ public class Main {
                     System.out.println("Initialized empty Git repository in " + repo.getGitDir());
                 }
                 case "add" -> {
-                    if (args.length < 2) { System.out.println("usage: git add <file>"); return; }
+                    if (args.length < 2) {
+                        System.out.println("usage: git add <file>");
+                        return;
+                    }
                     repo.add(args[1]);
                 }
                 case "commit" -> {
-                    if (args.length < 3 || !args[1].equals("-m")) { System.out.println("usage: git commit -m <message>"); return; }
+                    if (args.length < 3 || !args[1].equals("-m")) {
+                        System.out.println("usage: git commit -m <message>");
+                        return;
+                    }
                     String hash = repo.commit(args[2]);
-                    if (hash != null) System.out.println("[" + repo.getCurrentBranch() + " " + hash.substring(0, 7) + "] " + args[2]);
+                    if (hash != null)
+                        System.out.println("[" + repo.getCurrentBranch() + " " + hash.substring(0, 7) + "] " + args[2]);
                 }
                 case "branch" -> {
                     if (args.length < 2) repo.listBranches();
-                    else { repo.createBranch(args[1]); System.out.println("Created branch '" + args[1] + "'"); }
+                    else {
+                        repo.createBranch(args[1]);
+                        System.out.println("Created branch '" + args[1] + "'");
+                    }
                 }
                 case "checkout" -> {
-                    if (args.length < 2) { System.out.println("usage: git checkout <branch>"); return; }
+                    if (args.length < 2) {
+                        System.out.println("usage: git checkout <branch>");
+                        return;
+                    }
                     repo.checkout(args[1]);
                     System.out.println("Switched to branch '" + args[1] + "'");
                 }
@@ -52,6 +76,8 @@ public class Main {
         } catch (Exception e) {
             System.err.println("error: " + e.getMessage());
         }
+
+        hooks.execute(HookEvent.POST_TOOL_USE, HookInput.of(HookEvent.POST_TOOL_USE).toolName(command).build());
     }
 
     private static void setupLogger() {
