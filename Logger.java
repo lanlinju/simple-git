@@ -29,7 +29,7 @@ public class Logger {
 
     // ── 全局配置 ──────────────────────────────────────────────────────────
 
-    private static Level      globalLevel  = Level.DEBUG;
+    private static Level      globalLevel  = Level.ERROR;
     private static PrintWriter fileWriter   = null;
     private static final DateTimeFormatter FMT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");

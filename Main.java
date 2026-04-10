@@ -2,8 +2,7 @@ package git;
 
 public class Main {
     public static void main(String[] args) {
-        Logger.setLevel(Logger.Level.DEBUG);
-        Logger.setLogFile("logs/git.log");
+        setupLogger();
 
         if (args.length == 0) {
             System.out.println("usage: git <command> [<args>]");
@@ -53,5 +52,13 @@ public class Main {
         } catch (Exception e) {
             System.err.println("error: " + e.getMessage());
         }
+    }
+
+    private static void setupLogger() {
+        String level = System.getProperty("LogLevel");
+        if (level != null) {
+            Logger.setLevel(Logger.Level.valueOf(level));
+        }
+        Logger.setLogFile("logs/git.log");
     }
 }
