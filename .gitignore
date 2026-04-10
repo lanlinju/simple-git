@@ -5,6 +5,7 @@ git-simple.jar
 test.txt
 gitlet.jar
 /logs
+/test-repo
 
 .idea
 simple-git.iml

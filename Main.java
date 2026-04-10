@@ -59,6 +59,6 @@ public class Main {
         if (level != null) {
             Logger.setLevel(Logger.Level.valueOf(level));
         }
-        Logger.setLogFile("logs/git.log");
+//        Logger.setLogFile("logs/git.log");
     }
 }

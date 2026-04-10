@@ -299,6 +299,13 @@ public class Repository {
 
     /** Write blobs from the object store back to disk (only if content changed). */
     private void restoreWorkingDir(Map<String, String> currentTree, Map<String, String> targetTree) throws IOException {
+        // 删除新 tree 中不存在的旧文件
+        for (String oldPath : currentTree.keySet()) {
+            if (!targetTree.containsKey(oldPath)) {
+                Files.deleteIfExists(workDir.resolve(oldPath));
+            }
+        }
+
         for (Map.Entry<String, String> entry : targetTree.entrySet()) {
             String path = entry.getKey();
             String hash = entry.getValue();
