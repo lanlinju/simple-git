@@ -9,7 +9,7 @@ MAIN=git.Main
 
 echo "Compiling..."
 mkdir -p "$OUT"
-find "$SRC" -name "*.java" | xargs javac -d "$OUT"
+find "$SRC" -name "*.java" | xargs javac -encoding UTF-8 -d "$OUT"
 
 echo "Packaging..."
 # write manifest

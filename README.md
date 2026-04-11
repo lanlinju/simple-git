@@ -8,15 +8,20 @@ A simple Git implementation supporting the core workflow:
 Requires **Java 17+** (JDK, not just JRE).
 
 ```bash
+# Option 1: Python build script (recommended)
+python build.py
+
+# Option 2: Shell script (Linux/macOS)
 chmod +x build.sh
 ./build.sh
+
 # produces gitlet.jar
 ```
 
 Or compile manually:
 ```bash
 mkdir -p git
-find . -name "*.java" | xargs javac -d git
+find . -name "*.java" | xargs javac -encoding UTF-8 -d .
 ```
 
 ## Usage
