@@ -17,6 +17,7 @@ public class Main {
             System.out.println("   checkout    Switch branches");
             System.out.println("   log         Show commit logs");
             System.out.println("   merge       Join two branches together");
+            System.out.println("   reset       Reset HEAD to a specific commit");
             System.out.println("   status      Show the working tree status");
             return;
         }
@@ -52,6 +53,24 @@ public class Main {
                 case "merge" -> {
                     if (args.length < 2) { System.out.println("usage: git merge <branch>"); return; }
                     repo.merge(args[1]);
+                }
+                case "reset" -> {
+                    if (args.length < 2) { System.out.println("usage: git reset [--soft|--mixed|--hard] <commit>"); return; }
+                    // 解析可选的 mode 标志
+                    Repository.ResetMode mode = Repository.ResetMode.MIXED;
+                    String target;
+                    if (args[1].startsWith("--")) {
+                        mode = switch (args[1]) {
+                            case "--soft"  -> Repository.ResetMode.SOFT;
+                            case "--hard"  -> Repository.ResetMode.HARD;
+                            default        -> Repository.ResetMode.MIXED;
+                        };
+                        if (args.length < 3) { System.out.println("usage: git reset [--soft|--mixed|--hard] <commit>"); return; }
+                        target = args[2];
+                    } else {
+                        target = args[1];
+                    }
+                    repo.reset(target, mode);
                 }
                 case "log" -> repo.log();
                 case "status" -> repo.status();

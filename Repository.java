@@ -162,6 +162,55 @@ public class Repository {
     }
 
     // ══════════════════════════════════════════════════════════════════════
+    // reset
+    // ══════════════════════════════════════════════════════════════════════
+
+    public enum ResetMode { SOFT, MIXED, HARD }
+
+    /**
+     * git reset [--soft | --mixed | --hard] <commit>
+     *
+     * 三种模式的影响范围：
+     *
+     *              HEAD指针   index(暂存区)   工作区文件
+     *   --soft      移动        不变            不变
+     *   --mixed     移动        重置            不变       (默认)
+     *   --hard      移动        重置            重置
+     */
+    public void reset(String target, ResetMode mode) throws IOException {
+        ensureRepo();
+
+        String currentHash = resolveHead();
+        if (currentHash == null)
+            throw new IllegalStateException("No commits yet, nothing to reset");
+
+        // 解析目标 commit hash（支持 HEAD~N 语法和完整/短 hash）
+        String targetHash = resolveTarget(target, currentHash);
+        if (targetHash == null)
+            throw new IllegalArgumentException("Unknown revision: " + target);
+
+        Commit targetCommit = readCommit(targetHash);
+        Map<String, String> targetTree  = readTree(targetCommit.getTreeHash());
+        Map<String, String> currentTree = readTree(readCommit(currentHash).getTreeHash());
+
+        // 1. 移动当前分支指针到目标 commit
+        String branch = getCurrentBranch();
+        writeRef(branch, targetHash);
+        System.out.println("HEAD is now at " + targetHash.substring(0, 7)
+                + " " + targetCommit.getMessage());
+
+        // 2. 重置 index（MIXED / HARD）
+        if (mode == ResetMode.MIXED || mode == ResetMode.HARD) {
+            index.reset(targetTree);
+        }
+
+        // 3. 重置工作区（HARD only）
+        if (mode == ResetMode.HARD) {
+            restoreWorkingDir(currentTree, targetTree);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
     // log
     // ══════════════════════════════════════════════════════════════════════
 
@@ -346,6 +395,61 @@ public class Repository {
 
     private void writeRef(String branch, String hash) throws IOException {
         writeFile(gitDir.resolve("refs/heads/" + branch), hash + "\n");
+    }
+
+    // ── reset helpers ─────────────────────────────────────────────────────
+
+    /**
+     * 将用户输入的 revision 字符串解析为完整 commit hash。
+     *
+     * 支持格式：
+     *   HEAD         → 当前 commit
+     *   HEAD~1       → 上 1 个 commit（等同 HEAD^）
+     *   HEAD~N       → 上 N 个 commit
+     *   <full-hash>  → 直接使用
+     *   <short-hash> → 前缀匹配（至少 4 位）
+     */
+    private String resolveTarget(String target, String headHash) {
+        // HEAD~N / HEAD^
+        if (target.startsWith("HEAD")) {
+            int steps = 0;
+            if (target.equals("HEAD")) {
+                return headHash;
+            } else if (target.startsWith("HEAD~")) {
+                try { steps = Integer.parseInt(target.substring(5)); }
+                catch (NumberFormatException e) { return null; }
+            } else if (target.equals("HEAD^")) {
+                steps = 1;
+            } else {
+                return null;
+            }
+            // 沿 parent 链向上走 steps 步
+            String hash = headHash;
+            for (int i = 0; i < steps; i++) {
+                if (hash == null) return null;
+                hash = readCommit(hash).getParentHash();
+            }
+            return hash;
+        }
+
+        // 完整 hash
+        if (target.length() == 40 && store.exists(target)) return target;
+
+        // 短 hash 前缀匹配（至少 4 位）
+        if (target.length() >= 4) {
+            String prefix = target.substring(0, 2);
+            Path bucket = gitDir.resolve("objects").resolve(prefix);
+            if (Files.exists(bucket)) {
+                try {
+                    return Files.list(bucket)
+                            .map(p -> prefix + p.getFileName().toString())
+                            .filter(h -> h.startsWith(target))
+                            .findFirst()
+                            .orElse(null);
+                } catch (IOException ignored) {}
+            }
+        }
+        return null;
     }
 
     // ── merge helpers ─────────────────────────────────────────────────────
