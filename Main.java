@@ -1,5 +1,7 @@
 package git;
 
+import java.util.Arrays;
+
 public class Main {
     public static void main(String[] args) {
         setupLogger();
@@ -14,6 +16,7 @@ public class Main {
             System.out.println("   branch      List, create, or delete branches");
             System.out.println("   checkout    Switch branches");
             System.out.println("   log         Show commit logs");
+            System.out.println("   merge       Join two branches together");
             System.out.println("   status      Show the working tree status");
             return;
         }
@@ -33,8 +36,9 @@ public class Main {
                 }
                 case "commit" -> {
                     if (args.length < 3 || !args[1].equals("-m")) { System.out.println("usage: git commit -m <message>"); return; }
-                    String hash = repo.commit(args[2]);
-                    if (hash != null) System.out.println("[" + repo.getCurrentBranch() + " " + hash.substring(0, 7) + "] " + args[2]);
+                    String message = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
+                    String hash = repo.commit(message);
+                    if (hash != null) System.out.println("[" + repo.getCurrentBranch() + " " + hash.substring(0, 7) + "] " + message);
                 }
                 case "branch" -> {
                     if (args.length < 2) repo.listBranches();
@@ -44,6 +48,10 @@ public class Main {
                     if (args.length < 2) { System.out.println("usage: git checkout <branch>"); return; }
                     repo.checkout(args[1]);
                     System.out.println("Switched to branch '" + args[1] + "'");
+                }
+                case "merge" -> {
+                    if (args.length < 2) { System.out.println("usage: git merge <branch>"); return; }
+                    repo.merge(args[1]);
                 }
                 case "log" -> repo.log();
                 case "status" -> repo.status();

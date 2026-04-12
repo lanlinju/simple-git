@@ -1,46 +1,57 @@
 package git;
 
-import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Represents a commit object.
  * Format stored on disk:
  *   tree <treeHash>\n
- *   parent <parentHash>\n   (optional)
+ *   parent <hash>\n        (0..N lines; merge commit has two)
  *   author <author>\n
  *   timestamp <epoch>\n
  *   \n
  *   <message>\n
  */
-public class Commit implements Serializable {
+public class Commit {
 
-    private final String treeHash;      // SHA-1 of the staged tree snapshot
-    private final String parentHash;    // null for root commit
-    private final String author;
-    private final long   timestamp;
-    private final String message;
-    private String hash;                // computed after construction
+    private final String       treeHash;
+    private final List<String> parentHashes;   // root=0, normal=1, merge=2
+    private final String       author;
+    private final long         timestamp;
+    private final String       message;
+    private       String       hash;
 
+    /** Normal commit (0 or 1 parent). */
     public Commit(String treeHash, String parentHash, String author, String message) {
-        this.treeHash   = treeHash;
-        this.parentHash = parentHash;
-        this.author     = author;
-        this.timestamp  = Instant.now().getEpochSecond();
-        this.message    = message;
-        this.hash       = computeHash();
+        this(treeHash,
+                parentHash == null ? Collections.emptyList() : List.of(parentHash),
+                author, message, Instant.now().getEpochSecond());
     }
 
-    // ── serialisation ──────────────────────────────────────────────────────
+    /** Merge commit (two parents). */
+    public Commit(String treeHash, String parent1, String parent2, String author, String message) {
+        this(treeHash, List.of(parent1, parent2), author, message, Instant.now().getEpochSecond());
+    }
 
-    /** Serialize to a human-readable byte array (what gets hashed & stored). */
+    private Commit(String treeHash, List<String> parentHashes,
+                   String author, String message, long timestamp) {
+        this.treeHash     = treeHash;
+        this.parentHashes = List.copyOf(parentHashes);
+        this.author       = author;
+        this.message      = message;
+        this.timestamp    = timestamp;
+        this.hash         = computeHash();
+    }
+
     public byte[] toBytes() {
         StringBuilder sb = new StringBuilder();
         sb.append("tree ").append(treeHash).append("\n");
-        if (parentHash != null) sb.append("parent ").append(parentHash).append("\n");
+        for (String p : parentHashes) sb.append("parent ").append(p).append("\n");
         sb.append("author ").append(author).append("\n");
         sb.append("timestamp ").append(timestamp).append("\n");
         sb.append("\n");
@@ -48,40 +59,29 @@ public class Commit implements Serializable {
         return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    /** Deserialize from bytes produced by {@link #toBytes()}. */
     public static Commit fromBytes(byte[] data, String hash) {
-        String text = new String(data, StandardCharsets.UTF_8);
-        String[] lines = text.split("\n", -1);
+        String[] lines = new String(data, StandardCharsets.UTF_8).split("\n", -1);
 
-        String treeHash = null, parentHash = null, author = null;
-        long timestamp = 0;
-        StringBuilder msgBuf = new StringBuilder();
+        String       treeHash  = null, author = null;
+        List<String> parents   = new ArrayList<>();
+        long         timestamp = 0;
+        StringBuilder msgBuf   = new StringBuilder();
         boolean inBody = false;
 
         for (String line : lines) {
-            if (inBody) {
-                msgBuf.append(line).append("\n");
-            } else if (line.isEmpty()) {
-                inBody = true;
-            } else if (line.startsWith("tree "))      treeHash  = line.substring(5).trim();
-            else if (line.startsWith("parent "))      parentHash = line.substring(7).trim();
-            else if (line.startsWith("author "))      author    = line.substring(7).trim();
-            else if (line.startsWith("timestamp "))   timestamp = Long.parseLong(line.substring(10).trim());
+            if (inBody)                              msgBuf.append(line).append("\n");
+            else if (line.isEmpty())                 inBody = true;
+            else if (line.startsWith("tree "))       treeHash  = line.substring(5).trim();
+            else if (line.startsWith("parent "))     parents.add(line.substring(7).trim());
+            else if (line.startsWith("author "))     author    = line.substring(7).trim();
+            else if (line.startsWith("timestamp "))  timestamp = Long.parseLong(line.substring(10).trim());
         }
 
-        String message = msgBuf.toString().stripTrailing();
-        Commit c = new Commit(treeHash, parentHash, author, message);
-        c.hash      = hash;
-        // override auto-computed timestamp with stored one
-        try {
-            var f = Commit.class.getDeclaredField("timestamp");
-            f.setAccessible(true);
-            f.set(c, timestamp);
-        } catch (Exception ignored) {}
+        Commit c = new Commit(treeHash, parents, author,
+                msgBuf.toString().stripTrailing(), timestamp);
+        c.hash = hash;
         return c;
     }
-
-    // ── hashing ────────────────────────────────────────────────────────────
 
     private String computeHash() {
         try {
@@ -93,12 +93,13 @@ public class Commit implements Serializable {
         } catch (Exception e) { throw new RuntimeException(e); }
     }
 
-    // ── getters ────────────────────────────────────────────────────────────
-
-    public String getHash()       { return hash; }
-    public String getTreeHash()   { return treeHash; }
-    public String getParentHash() { return parentHash; }
-    public String getAuthor()     { return author; }
-    public long   getTimestamp()  { return timestamp; }
-    public String getMessage()    { return message; }
+    public String       getHash()         { return hash; }
+    public String       getTreeHash()     { return treeHash; }
+    public List<String> getParentHashes() { return parentHashes; }
+    /** Compat: returns first parent or null. */
+    public String       getParentHash()   { return parentHashes.isEmpty() ? null : parentHashes.get(0); }
+    public boolean      isMergeCommit()   { return parentHashes.size() >= 2; }
+    public String       getAuthor()       { return author; }
+    public long         getTimestamp()    { return timestamp; }
+    public String       getMessage()      { return message; }
 }

@@ -171,7 +171,7 @@ public class Repository {
         if (hash == null) { System.out.println("No commits yet"); return; }
 
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-                                                 .withZone(ZoneId.systemDefault());
+                .withZone(ZoneId.systemDefault());
         while (hash != null) {
             Commit c = readCommit(hash);
             System.out.println("\033[33mcommit " + c.getHash() + "\033[0m");
@@ -243,6 +243,84 @@ public class Repository {
     }
 
     // ══════════════════════════════════════════════════════════════════════
+    // merge
+    // ══════════════════════════════════════════════════════════════════════
+
+    public void merge(String branchName) throws IOException {
+        ensureRepo();
+
+        // ── 校验 ──────────────────────────────────────────────────────────
+        Path theirRef = gitDir.resolve("refs/heads/" + branchName);
+        if (!Files.exists(theirRef))
+            throw new IllegalArgumentException("Branch '" + branchName + "' not found");
+
+        String ourHash   = resolveHead();
+        String theirHash = readFile(theirRef).trim();
+
+        if (ourHash == null)
+            throw new IllegalStateException("Cannot merge: no commits on current branch yet");
+        if (ourHash.equals(theirHash)) {
+            System.out.println("Already up to date.");
+            return;
+        }
+
+        // ── Fast-forward 检测 ─────────────────────────────────────────────
+        // 如果 ourHash 是 theirHash 的祖先，直接移动指针即可
+        if (isAncestor(ourHash, theirHash)) {
+            String currentBranch = getCurrentBranch();
+            writeRef(currentBranch, theirHash);
+
+            Commit theirCommit = readCommit(theirHash);
+            Map<String, String> newTree = readTree(theirCommit.getTreeHash());
+            Map<String, String> oldTree = readTree(readCommit(ourHash).getTreeHash());
+            restoreWorkingDir(oldTree, newTree);
+            index.reset(newTree);
+
+            System.out.println("Fast-forward");
+            System.out.println("Updated branch '" + currentBranch + "' to " + theirHash.substring(0, 7));
+            return;
+        }
+
+        // ── 三路合并 ──────────────────────────────────────────────────────
+        String baseHash = findCommonAncestor(ourHash, theirHash);
+
+        Map<String, String> baseTree  = baseHash == null
+                ? Collections.emptyMap()
+                : readTree(readCommit(baseHash).getTreeHash());
+        Map<String, String> ourTree   = readTree(readCommit(ourHash).getTreeHash());
+        Map<String, String> theirTree = readTree(readCommit(theirHash).getTreeHash());
+
+        MergeResult result = new Merger(store).merge(baseTree, ourTree, theirTree);
+
+        // 将合并结果写回工作区和暂存区
+        restoreWorkingDir(ourTree, result.mergedTree);
+        index.reset(result.mergedTree);
+
+        if (result.hasConflicts()) {
+            // 把冲突信息写到 .git/MERGE_HEAD，供后续 commit 使用
+            writeFile(gitDir.resolve("MERGE_HEAD"), theirHash + "\n");
+            writeFile(gitDir.resolve("MERGE_MSG"),
+                    "Merge branch '" + branchName + "'\n");
+            System.out.println("Auto-merging finished with conflicts.");
+            System.out.println("CONFLICT (content): " +
+                    String.join(", ", result.conflicts));
+            System.out.println("Automatic merge failed; fix conflicts and then commit.");
+        } else {
+            // 无冲突：直接生成 merge commit
+            String treeHash    = buildTree(result.mergedTree);
+            String currentBranch = getCurrentBranch();
+            Commit mergeCommit = new Commit(treeHash, ourHash, theirHash,
+                    AUTHOR, "Merge branch '" + branchName + "'");
+            store.write(mergeCommit.toBytes());
+            writeRef(currentBranch, mergeCommit.getHash());
+            System.out.println("Merge made by the 'ort' strategy.");
+            System.out.println("[" + currentBranch + " " +
+                    mergeCommit.getHash().substring(0, 7) + "] " +
+                    mergeCommit.getMessage());
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════
     // helpers
     // ══════════════════════════════════════════════════════════════════════
 
@@ -270,7 +348,56 @@ public class Repository {
         writeFile(gitDir.resolve("refs/heads/" + branch), hash + "\n");
     }
 
-    // ── tree serialisation ─────────────────────────────────────────────────
+    // ── merge helpers ─────────────────────────────────────────────────────
+
+    /**
+     * BFS 寻找两个 commit 的最近公共祖先（LCA）。
+     * 先收集 ours 的全部祖先集合，再从 theirs 往上找第一个命中的。
+     */
+    private String findCommonAncestor(String ourHash, String theirHash) {
+        Set<String> ourAncestors = new LinkedHashSet<>();
+        Deque<String> queue = new ArrayDeque<>();
+        queue.add(ourHash);
+        while (!queue.isEmpty()) {
+            String h = queue.poll();
+            if (!ourAncestors.add(h)) continue;
+            Commit c = readCommit(h);
+            queue.addAll(c.getParentHashes());
+        }
+
+        // 从 theirs 往上 BFS，找第一个出现在 ourAncestors 的节点
+        queue.clear();
+        queue.add(theirHash);
+        Set<String> visited = new HashSet<>();
+        while (!queue.isEmpty()) {
+            String h = queue.poll();
+            if (!visited.add(h)) continue;
+            if (ourAncestors.contains(h)) return h;
+            Commit c = readCommit(h);
+            queue.addAll(c.getParentHashes());
+        }
+        return null;   // 无公共祖先（两棵独立历史）
+    }
+
+    /**
+     * 判断 candidate 是否是 descendant 的祖先（或就是它本身）。
+     * 用于 fast-forward 判断。
+     */
+    private boolean isAncestor(String candidate, String descendant) {
+        Deque<String> queue = new ArrayDeque<>();
+        queue.add(descendant);
+        Set<String> visited = new HashSet<>();
+        while (!queue.isEmpty()) {
+            String h = queue.poll();
+            if (!visited.add(h)) continue;
+            if (h.equals(candidate)) return true;
+            Commit c = readCommit(h);
+            queue.addAll(c.getParentHashes());
+        }
+        return false;
+    }
+
+
 
     /**
      * Serialises a {path→blobHash} map into a tree blob and stores it.
@@ -297,30 +424,21 @@ public class Repository {
         return Commit.fromBytes(store.read(hash), hash);
     }
 
-    /** Write blobs from the object store back to disk (only if content changed). */
-    private void restoreWorkingDir(Map<String, String> currentTree, Map<String, String> targetTree) throws IOException {
-        // 删除新 tree 中不存在的旧文件
-        for (String oldPath : currentTree.keySet()) {
-            if (!targetTree.containsKey(oldPath)) {
-                Files.deleteIfExists(workDir.resolve(oldPath));
+    /** 将工作区从 oldTree 迁移到 newTree，只写有变化的文件，删除消失的文件。 */
+    private void restoreWorkingDir(Map<String, String> oldTree,
+                                   Map<String, String> newTree) throws IOException {
+        // 删除 newTree 中不再存在的文件
+        for (String path : oldTree.keySet()) {
+            if (!newTree.containsKey(path)) {
+                Files.deleteIfExists(workDir.resolve(path));
             }
         }
-
-        for (Map.Entry<String, String> entry : targetTree.entrySet()) {
-            String path = entry.getKey();
-            String hash = entry.getValue();
-            // 跳过内容相同的文件
-            if (currentTree.containsKey(path) && hash.equals(currentTree.get(path))) {
-                continue;
-            }
-
-            Path target = workDir.resolve(path);
-            try {
-                Files.createDirectories(target.getParent());
-                Files.write(target, store.read(hash));
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
+        // 写入新增或变更的文件
+        for (Map.Entry<String, String> entry : newTree.entrySet()) {
+            if (entry.getValue().equals(oldTree.get(entry.getKey()))) continue;
+            Path target = workDir.resolve(entry.getKey());
+            Files.createDirectories(target.getParent());
+            Files.write(target, store.read(entry.getValue()));
         }
     }
 
