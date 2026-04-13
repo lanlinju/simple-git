@@ -1,7 +1,7 @@
 # SimpleGit — A Git implementation in Java
 
 A simple Git implementation supporting the core workflow:
-`init` · `add` · `commit` · `branch` · `checkout` · `log` · `status`
+`init` · `add` · `commit` · `branch` · `checkout` · `log` · `status` · `merge` · `reset`
 
 ## Build
 
@@ -33,6 +33,10 @@ java -jar gitlet.jar <command>
 # Option 2: Run class directly (after compiling to git/ directory)
 java git.Main <command>
 
+# Option 3: Run via Make (uses test-repo as working dir, enables DEBUG log)
+make gitlet -- <command>
+# equivalent to: java -DLogLevel=DEBUG -Duser.dir=$(pwd)/test-repo -jar gitlet.jar <command>
+
 # shorthand alias (optional)
 alias gitlet="java -jar /path/to/gitlet.jar"
 # or
@@ -45,6 +49,8 @@ gitlet commit -m "message"     # record a snapshot
 gitlet branch                  # list branches  (* = current)
 gitlet branch <name>           # create new branch at HEAD
 gitlet checkout <branch>       # switch branch + restore working dir
+gitlet merge <branch>          # merge another branch into current
+gitlet reset [--soft|--mixed|--hard] <commit>  # reset HEAD to a commit
 gitlet log                     # walk commit history
 ```
 
@@ -52,10 +58,12 @@ gitlet log                     # walk commit history
 
 ```
 Main.java         CLI argument parsing, dispatches to Repository
-Repository.java   All git commands (init/add/commit/branch/checkout/log/status)
+Repository.java   All git commands (init/add/commit/branch/checkout/log/status/merge/reset)
 ObjectStore.java  Content-addressable store  → .gitlet/objects/<2>/<38>
 Index.java        Staging area              → .gitlet/index
 Commit.java       Commit serialisation / SHA-1 hashing
+Merger.java       Three-way merge logic
+MergeResult.java  Merge result (conflict info)
 ```
 
 ### Storage layout
